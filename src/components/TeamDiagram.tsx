@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
+import { useSearchParams } from "react-router";
 import type { TeamData, Message, ParsedPayload, Agent } from "../types";
 import { MessageModal } from "./MessageModal";
 import { getEventStyles, getEventColor } from "../eventTheme";
@@ -15,19 +16,18 @@ const STATUS_COLORS: Record<string, string> = {
   inactive: "#ef4444",
 };
 
+// All known event types in logical grouping order
+const ALL_EVENT_TYPES = [
+  "task_req", "task_ack", "task_done", "task_update",
+  "task_reject", "task_cancel", "task_fail",
+  "clarify_req", "clarify_resp",
+  "broadcast", "agent_join", "agent_leave",
+  "info_only", "ping", "pong",
+];
+
 function getAgentColor(name: string, agents: Agent[]): string {
   const idx = agents.findIndex((a) => a.agent_name === name);
   return AGENT_COLORS[Math.max(0, idx) % AGENT_COLORS.length];
-}
-
-function truncate(s: string, max: number): string {
-  return s.length <= max ? s : s.slice(0, max) + "…";
-}
-
-interface AgentFilter {
-  name: string;
-  sender: boolean;
-  receiver: boolean;
 }
 
 interface Props {
@@ -38,9 +38,93 @@ export function TeamDiagram({ data }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
   const [selectedMsg, setSelectedMsg] = useState<Message | null>(null);
-  const [agentFilter, setAgentFilter] = useState<AgentFilter | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Auto-scroll to top when new messages arrive
+  // --- Restore filters from URL ---
+  const agentFilterName = searchParams.get("agent") || null;
+  const agentFilterSender = searchParams.get("sender") !== "0";
+  const agentFilterReceiver = searchParams.get("receiver") !== "0";
+  const eventFilterParam = searchParams.get("events");
+  const eventFilter: Set<string> | null = eventFilterParam
+    ? new Set(eventFilterParam.split(",").filter(Boolean))
+    : null; // null = show all
+
+  // --- URL updater (merges params) ---
+  const updateParams = useCallback((updates: Record<string, string | null>) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      for (const [k, v] of Object.entries(updates)) {
+        if (v === null) next.delete(k);
+        else next.set(k, v);
+      }
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  // --- Agent filter actions ---
+  const handleAgentClick = (name: string) => {
+    if (agentFilterName === name) {
+      updateParams({ agent: null, sender: null, receiver: null });
+    } else {
+      updateParams({ agent: name, sender: null, receiver: null });
+    }
+  };
+
+  const toggleSender = () => {
+    const next = agentFilterSender ? "0" : null; // null = default (on)
+    updateParams({ sender: next });
+  };
+
+  const toggleReceiver = () => {
+    const next = agentFilterReceiver ? "0" : null;
+    updateParams({ receiver: next });
+  };
+
+  // --- Event type filter actions ---
+  const toggleEventType = (eventType: string) => {
+    let next: Set<string>;
+    if (!eventFilter) {
+      // Currently showing all → switch to all-except-this
+      next = new Set(discoveredEventTypes.filter((e) => e !== eventType));
+    } else if (eventFilter.has(eventType)) {
+      next = new Set(eventFilter);
+      next.delete(eventType);
+    } else {
+      next = new Set(eventFilter);
+      next.add(eventType);
+    }
+    // If all selected or none, clear the param
+    if (next.size === 0) {
+      updateParams({ events: "" }); // empty = show none
+    } else if (next.size >= discoveredEventTypes.length) {
+      updateParams({ events: null }); // null = show all (default)
+    } else {
+      updateParams({ events: Array.from(next).join(",") });
+    }
+  };
+
+  const selectAllEvents = () => updateParams({ events: null });
+
+  const selectNoneEvents = () => updateParams({ events: "" });
+
+  // --- Discover event types present in data ---
+  const discoveredEventTypes = useMemo(() => {
+    const found = new Set<string>();
+    for (const msg of data.messages) {
+      try {
+        const p: ParsedPayload = JSON.parse(msg.payload);
+        found.add(p.event);
+      } catch {}
+    }
+    // Maintain logical order, then append any unknown ones
+    const ordered = ALL_EVENT_TYPES.filter((e) => found.has(e));
+    for (const e of found) {
+      if (!ordered.includes(e)) ordered.push(e);
+    }
+    return ordered;
+  }, [data.messages]);
+
+  // --- Auto-scroll on new messages ---
   useEffect(() => {
     if (data.messages.length > prevCountRef.current && scrollRef.current) {
       scrollRef.current.scrollTop = 0;
@@ -50,39 +134,38 @@ export function TeamDiagram({ data }: Props) {
 
   const { agents, messages } = data;
 
-  // Filter messages based on selected agent
+  // --- Filter messages ---
   const filteredMessages = useMemo(() => {
     const reversed = [...messages].reverse();
-    if (!agentFilter) return reversed;
 
     return reversed.filter((msg) => {
-      const isSender = msg.from_agent === agentFilter.name;
-      const isReceiver = msg.to_agent === agentFilter.name || msg.to_agent === "all";
+      // Event type filter
+      if (eventFilter !== null) {
+        try {
+          const p: ParsedPayload = JSON.parse(msg.payload);
+          if (!eventFilter.has(p.event)) return false;
+        } catch {
+          return false;
+        }
+      }
+      if (eventFilterParam === "") return false; // empty string = none selected
 
-      if (agentFilter.sender && agentFilter.receiver) return isSender || isReceiver;
-      if (agentFilter.sender) return isSender;
-      if (agentFilter.receiver) return isReceiver;
-      return false;
+      // Agent filter
+      if (agentFilterName) {
+        const isSender = msg.from_agent === agentFilterName;
+        const isReceiver = msg.to_agent === agentFilterName || msg.to_agent === "all";
+        if (agentFilterSender && agentFilterReceiver) return isSender || isReceiver;
+        if (agentFilterSender) return isSender;
+        if (agentFilterReceiver) return isReceiver;
+        return false;
+      }
+
+      return true;
     });
-  }, [messages, agentFilter]);
+  }, [messages, agentFilterName, agentFilterSender, agentFilterReceiver, eventFilter, eventFilterParam]);
 
-  const handleAgentClick = (name: string) => {
-    if (agentFilter?.name === name) {
-      setAgentFilter(null); // deselect
-    } else {
-      setAgentFilter({ name, sender: true, receiver: true });
-    }
-  };
-
-  const toggleSender = () => {
-    if (!agentFilter) return;
-    setAgentFilter({ ...agentFilter, sender: !agentFilter.sender });
-  };
-
-  const toggleReceiver = () => {
-    if (!agentFilter) return;
-    setAgentFilter({ ...agentFilter, receiver: !agentFilter.receiver });
-  };
+  const hasAnyFilter = !!agentFilterName || eventFilter !== null || eventFilterParam === "";
+  const clearAllFilters = () => updateParams({ agent: null, sender: null, receiver: null, events: null });
 
   return (
     <div className="team-view">
@@ -90,8 +173,8 @@ export function TeamDiagram({ data }: Props) {
       <div className="agent-roster">
         {agents.map((agent, i) => {
           const color = AGENT_COLORS[i % AGENT_COLORS.length];
-          const isSelected = agentFilter?.name === agent.agent_name;
-          const isDimmed = agentFilter && !isSelected;
+          const isSelected = agentFilterName === agent.agent_name;
+          const isDimmed = agentFilterName && !isSelected;
 
           return (
             <div
@@ -116,12 +199,12 @@ export function TeamDiagram({ data }: Props) {
               </div>
               {isSelected && (
                 <div className="agent-filter-controls" onClick={(e) => e.stopPropagation()}>
-                  <label className={`filter-checkbox ${agentFilter?.sender ? "checked" : ""}`}>
-                    <input type="checkbox" checked={agentFilter?.sender ?? true} onChange={toggleSender} />
+                  <label className={`filter-checkbox ${agentFilterSender ? "checked" : ""}`}>
+                    <input type="checkbox" checked={agentFilterSender} onChange={toggleSender} />
                     <span className="filter-arrow">→</span> Sender
                   </label>
-                  <label className={`filter-checkbox ${agentFilter?.receiver ? "checked" : ""}`}>
-                    <input type="checkbox" checked={agentFilter?.receiver ?? true} onChange={toggleReceiver} />
+                  <label className={`filter-checkbox ${agentFilterReceiver ? "checked" : ""}`}>
+                    <input type="checkbox" checked={agentFilterReceiver} onChange={toggleReceiver} />
                     <span className="filter-arrow">←</span> Receiver
                   </label>
                 </div>
@@ -131,15 +214,48 @@ export function TeamDiagram({ data }: Props) {
         })}
       </div>
 
-      {/* Filter indicator */}
-      {agentFilter && (
+      {/* Event Type Filter */}
+      {discoveredEventTypes.length > 0 && (
+        <div className="event-filter-bar">
+          <span className="event-filter-label">Events:</span>
+          <div className="event-filter-chips">
+            {discoveredEventTypes.map((et) => {
+              const evStyles = getEventStyles(et);
+              const isActive = eventFilter === null || eventFilter.has(et);
+              return (
+                <button
+                  key={et}
+                  className={`event-chip ${isActive ? "active" : "inactive"}`}
+                  style={isActive ? evStyles : undefined}
+                  onClick={() => toggleEventType(et)}
+                >
+                  {et}
+                </button>
+              );
+            })}
+          </div>
+          <div className="event-filter-actions">
+            <button className="event-filter-btn" onClick={selectAllEvents}>All</button>
+            <button className="event-filter-btn" onClick={selectNoneEvents}>None</button>
+          </div>
+        </div>
+      )}
+
+      {/* Active filter summary */}
+      {hasAnyFilter && (
         <div className="filter-bar">
           <span>
-            Filtering: <strong>{agentFilter.name}</strong>
-            {agentFilter.sender && agentFilter.receiver ? " (all)" : agentFilter.sender ? " (as sender)" : agentFilter.receiver ? " (as receiver)" : " (none)"}
-            {" "} — {filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
+            {agentFilterName && (
+              <>Agent: <strong>{agentFilterName}</strong>
+              {agentFilterSender && agentFilterReceiver ? "" : agentFilterSender ? " (sender)" : agentFilterReceiver ? " (receiver)" : " (none)"}
+              {eventFilter !== null || eventFilterParam === "" ? " · " : ""}</>
+            )}
+            {(eventFilter !== null || eventFilterParam === "") && (
+              <>Events: <strong>{eventFilterParam === "" ? "none" : `${eventFilter!.size}/${discoveredEventTypes.length}`}</strong></>
+            )}
+            {" — "}{filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
           </span>
-          <button className="filter-clear" onClick={() => setAgentFilter(null)}>✕ Clear</button>
+          <button className="filter-clear" onClick={clearAllFilters}>✕ Clear all</button>
         </div>
       )}
 
@@ -196,7 +312,7 @@ export function TeamDiagram({ data }: Props) {
         })}
         {filteredMessages.length === 0 && (
           <div className="empty-state">
-            {agentFilter ? "No messages match this filter" : "No messages yet"}
+            {hasAnyFilter ? "No messages match these filters" : "No messages yet"}
           </div>
         )}
       </div>
