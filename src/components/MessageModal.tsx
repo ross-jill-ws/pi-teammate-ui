@@ -85,7 +85,7 @@ export function MessageModal({ message, agents, onClose }: Props) {
           {/* Flow */}
           <div className="modal-flow">
             <span className="modal-agent">{message.from_agent}</span>
-            <span className="modal-arrow" style={{ color: theme.text }}>→</span>
+            <span className="modal-arrow" style={{ color: evColor }}>→</span>
             <span className="modal-agent">{isBroadcast ? "all (broadcast)" : message.to_agent}</span>
           </div>
 
