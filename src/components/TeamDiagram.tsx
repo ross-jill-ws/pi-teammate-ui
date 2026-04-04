@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useMemo } from "react";
 import type { TeamData, Message, ParsedPayload, Agent } from "../types";
 import { MessageModal } from "./MessageModal";
+import { getEventStyles, getEventColor } from "../eventTheme";
 
 const AGENT_COLORS = [
   "#7c6af6", "#f472b6", "#60a5fa", "#fb923c",
@@ -9,29 +10,10 @@ const AGENT_COLORS = [
 ];
 
 const STATUS_COLORS: Record<string, string> = {
-  available: "#4ade80",
-  busy: "#facc15",
-  inactive: "#f87171",
+  available: "#22c55e",
+  busy: "#eab308",
+  inactive: "#ef4444",
 };
-
-const EVENT_THEME: Record<string, { bg: string; text: string; border: string }> = {
-  task_req:     { bg: "#1e3a5f", text: "#60a5fa", border: "#3b82f6" },
-  task_ack:     { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
-  task_done:    { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
-  task_update:  { bg: "#3a3a1a", text: "#facc15", border: "#eab308" },
-  task_reject:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  task_cancel:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  task_fail:    { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  clarify_req:  { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
-  clarify_resp: { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
-  broadcast:    { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
-  agent_join:   { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
-  agent_leave:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  ping:         { bg: "#1a1a2a", text: "#6366f1", border: "#4f46e5" },
-  pong:         { bg: "#1a1a2a", text: "#6366f1", border: "#4f46e5" },
-};
-
-const DEFAULT_EVENT_THEME = { bg: "#1a1a24", text: "#8888aa", border: "#4a4a6a" };
 
 function getAgentColor(name: string, agents: Agent[]): string {
   const idx = agents.findIndex((a) => a.agent_name === name);
@@ -42,6 +24,12 @@ function truncate(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max) + "…";
 }
 
+interface AgentFilter {
+  name: string;
+  sender: boolean;
+  receiver: boolean;
+}
+
 interface Props {
   data: TeamData;
 }
@@ -50,6 +38,7 @@ export function TeamDiagram({ data }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
   const [selectedMsg, setSelectedMsg] = useState<Message | null>(null);
+  const [agentFilter, setAgentFilter] = useState<AgentFilter | null>(null);
 
   // Auto-scroll to top when new messages arrive
   useEffect(() => {
@@ -60,7 +49,40 @@ export function TeamDiagram({ data }: Props) {
   }, [data.messages.length]);
 
   const { agents, messages } = data;
-  const reversed = [...messages].reverse(); // newest first
+
+  // Filter messages based on selected agent
+  const filteredMessages = useMemo(() => {
+    const reversed = [...messages].reverse();
+    if (!agentFilter) return reversed;
+
+    return reversed.filter((msg) => {
+      const isSender = msg.from_agent === agentFilter.name;
+      const isReceiver = msg.to_agent === agentFilter.name || msg.to_agent === "all";
+
+      if (agentFilter.sender && agentFilter.receiver) return isSender || isReceiver;
+      if (agentFilter.sender) return isSender;
+      if (agentFilter.receiver) return isReceiver;
+      return false;
+    });
+  }, [messages, agentFilter]);
+
+  const handleAgentClick = (name: string) => {
+    if (agentFilter?.name === name) {
+      setAgentFilter(null); // deselect
+    } else {
+      setAgentFilter({ name, sender: true, receiver: true });
+    }
+  };
+
+  const toggleSender = () => {
+    if (!agentFilter) return;
+    setAgentFilter({ ...agentFilter, sender: !agentFilter.sender });
+  };
+
+  const toggleReceiver = () => {
+    if (!agentFilter) return;
+    setAgentFilter({ ...agentFilter, receiver: !agentFilter.receiver });
+  };
 
   return (
     <div className="team-view">
@@ -68,8 +90,16 @@ export function TeamDiagram({ data }: Props) {
       <div className="agent-roster">
         {agents.map((agent, i) => {
           const color = AGENT_COLORS[i % AGENT_COLORS.length];
+          const isSelected = agentFilter?.name === agent.agent_name;
+          const isDimmed = agentFilter && !isSelected;
+
           return (
-            <div key={agent.session_id} className="agent-card" style={{ borderColor: color }}>
+            <div
+              key={agent.session_id}
+              className={`agent-card ${isSelected ? "agent-card-selected" : ""} ${isDimmed ? "agent-card-dimmed" : ""}`}
+              style={{ borderColor: color }}
+              onClick={() => handleAgentClick(agent.agent_name)}
+            >
               <div className="agent-card-avatar" style={{ background: color }}>
                 {agent.agent_name[0].toUpperCase()}
               </div>
@@ -84,24 +114,49 @@ export function TeamDiagram({ data }: Props) {
                   )}
                 </div>
               </div>
+              {isSelected && (
+                <div className="agent-filter-controls" onClick={(e) => e.stopPropagation()}>
+                  <label className={`filter-checkbox ${agentFilter?.sender ? "checked" : ""}`}>
+                    <input type="checkbox" checked={agentFilter?.sender ?? true} onChange={toggleSender} />
+                    <span className="filter-arrow">→</span> Sender
+                  </label>
+                  <label className={`filter-checkbox ${agentFilter?.receiver ? "checked" : ""}`}>
+                    <input type="checkbox" checked={agentFilter?.receiver ?? true} onChange={toggleReceiver} />
+                    <span className="filter-arrow">←</span> Receiver
+                  </label>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
+      {/* Filter indicator */}
+      {agentFilter && (
+        <div className="filter-bar">
+          <span>
+            Filtering: <strong>{agentFilter.name}</strong>
+            {agentFilter.sender && agentFilter.receiver ? " (all)" : agentFilter.sender ? " (as sender)" : agentFilter.receiver ? " (as receiver)" : " (none)"}
+            {" "} — {filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
+          </span>
+          <button className="filter-clear" onClick={() => setAgentFilter(null)}>✕ Clear</button>
+        </div>
+      )}
+
       {/* Message Timeline */}
       <div className="message-timeline" ref={scrollRef}>
-        {reversed.map((msg) => {
+        {filteredMessages.map((msg) => {
           let payload: ParsedPayload = { event: "unknown" };
           try { payload = JSON.parse(msg.payload); } catch {}
 
           const event = payload.event;
-          const theme = EVENT_THEME[event] || DEFAULT_EVENT_THEME;
+          const evStyles = getEventStyles(event);
+          const evColor = getEventColor(event);
           const fromColor = getAgentColor(msg.from_agent, agents);
           const isBroadcast = msg.to_agent === "all" || !msg.to_agent;
           const content = payload.content ? truncate(payload.content, 80) : "";
           const time = new Date(msg.created_at).toLocaleTimeString();
-          const toColor = isBroadcast ? theme.text : getAgentColor(msg.to_agent, agents);
+          const toColor = isBroadcast ? evColor : getAgentColor(msg.to_agent, agents);
 
           return (
             <div
@@ -116,25 +171,27 @@ export function TeamDiagram({ data }: Props) {
                   {msg.from_agent}
                 </div>
                 <div className="flow-arrow">
-                  <div className="arrow-line" style={{ borderColor: theme.border }} />
-                  <div className="arrow-label" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
+                  <div className="arrow-line" style={{ borderColor: evColor }} />
+                  <div className="arrow-label" style={evStyles}>
                     {event}{isBroadcast && payload.intent ? ` / ${payload.intent}` : ""}
                   </div>
-                  <div className="arrow-head" style={{ borderLeftColor: theme.border }} />
+                  <div className="arrow-head" style={{ borderLeftColor: evColor }} />
                 </div>
                 <div className={`flow-agent ${isBroadcast ? "broadcast-target" : ""}`} style={{ borderColor: toColor, color: toColor }}>
                   {isBroadcast ? "all" : msg.to_agent}
                 </div>
               </div>
-              {content && <div className="msg-row-content" style={{ color: isBroadcast ? theme.text : undefined }}>{content}</div>}
+              {content && <div className="msg-row-content" style={{ color: isBroadcast ? evColor : undefined }}>{content}</div>}
               {msg.task_id && (
                 <div className="msg-row-task">task:{String(msg.task_id).slice(0, 8)}</div>
               )}
             </div>
           );
         })}
-        {reversed.length === 0 && (
-          <div className="empty-state">No messages yet</div>
+        {filteredMessages.length === 0 && (
+          <div className="empty-state">
+            {agentFilter ? "No messages match this filter" : "No messages yet"}
+          </div>
         )}
       </div>
 

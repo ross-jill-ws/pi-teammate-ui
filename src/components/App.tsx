@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router";
 import { TeamDiagram } from "./TeamDiagram";
 import { useTeamSocket } from "../hooks/useTeamSocket";
+import { useTheme } from "../hooks/useTheme";
 
 export function App() {
   const { teamName } = useParams();
@@ -10,6 +11,7 @@ export function App() {
 
   const currentTeam = teamName || teams[0];
   const { teamData, connected } = useTeamSocket(currentTeam);
+  const { theme, toggle: toggleTheme } = useTheme();
 
   useEffect(() => {
     fetch("/api/teams")
@@ -40,6 +42,9 @@ export function App() {
         <div className={`ws-status ${connected ? "connected" : "disconnected"}`}>
           {connected ? "● Live" : "○ Reconnecting..."}
         </div>
+        <button className="theme-toggle" onClick={toggleTheme} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
+          {theme === "dark" ? "☀️" : "🌙"}
+        </button>
         {teamData && (
           <div className="stats-bar">
             <div className="stat">

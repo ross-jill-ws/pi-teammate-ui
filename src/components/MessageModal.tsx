@@ -1,22 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import type { Message, ParsedPayload, Agent } from "../types";
-
-const EVENT_THEME: Record<string, { bg: string; text: string; border: string }> = {
-  task_req:     { bg: "#1e3a5f", text: "#60a5fa", border: "#3b82f6" },
-  task_ack:     { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
-  task_done:    { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
-  task_update:  { bg: "#3a3a1a", text: "#facc15", border: "#eab308" },
-  task_reject:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  task_cancel:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  task_fail:    { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-  clarify_req:  { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
-  clarify_resp: { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
-  broadcast:    { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
-  agent_join:   { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
-  agent_leave:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
-};
-
-const DEFAULT_THEME = { bg: "#1a1a24", text: "#8888aa", border: "#4a4a6a" };
+import { getEventStyles, getEventColor } from "../eventTheme";
 
 interface Props {
   message: Message;
@@ -41,7 +25,8 @@ export function MessageModal({ message, agents, onClose }: Props) {
   let payload: ParsedPayload = { event: "unknown" };
   try { payload = JSON.parse(message.payload); } catch {}
 
-  const theme = EVENT_THEME[payload.event] || DEFAULT_THEME;
+  const evStyles = getEventStyles(payload.event);
+  const evColor = getEventColor(payload.event);
   const hasDetail = !!payload.detail;
 
   // Load file content when user clicks to view
@@ -85,9 +70,9 @@ export function MessageModal({ message, agents, onClose }: Props) {
     <div className="modal-overlay" ref={overlayRef} onClick={handleOverlayClick}>
       <div className="modal-container">
         {/* Header */}
-        <div className="modal-header" style={{ borderBottomColor: theme.border }}>
+        <div className="modal-header" style={{ borderBottomColor: evColor }}>
           <div className="modal-title">
-            <span className="modal-event-badge" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
+            <span className="modal-event-badge" style={evStyles}>
               {payload.event}
             </span>
             <span className="modal-msg-id">Message #{message.message_id}</span>
@@ -155,7 +140,7 @@ export function MessageModal({ message, agents, onClose }: Props) {
               <div className="modal-file-path">
                 <span className="modal-mono">{payload.detail}</span>
                 {!showFile && (
-                  <button className="modal-view-file-btn" style={{ color: theme.text, borderColor: theme.border }} onClick={() => setShowFile(true)}>
+                  <button className="modal-view-file-btn" style={{ color: evColor, borderColor: evColor }} onClick={() => setShowFile(true)}>
                     📄 View File
                   </button>
                 )}
