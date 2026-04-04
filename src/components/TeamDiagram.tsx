@@ -1,6 +1,11 @@
-import React, { useEffect, useRef, useCallback } from "react";
-import * as d3 from "d3";
+import React, { useEffect, useRef } from "react";
 import type { TeamData, Message, ParsedPayload, Agent } from "../types";
+
+const AGENT_COLORS = [
+  "#7c6af6", "#f472b6", "#60a5fa", "#fb923c",
+  "#4ade80", "#e879f9", "#2dd4bf", "#f87171",
+  "#a78bfa", "#facc15",
+];
 
 const STATUS_COLORS: Record<string, string> = {
   available: "#4ade80",
@@ -8,531 +13,150 @@ const STATUS_COLORS: Record<string, string> = {
   inactive: "#f87171",
 };
 
-// Distinct hues for each agent node
-const AGENT_PALETTE = [
-  "#7c6af6", // purple
-  "#f472b6", // pink
-  "#60a5fa", // blue
-  "#fb923c", // orange
-  "#4ade80", // green
-  "#facc15", // yellow
-  "#a78bfa", // lavender
-  "#f87171", // red
-  "#2dd4bf", // teal
-  "#e879f9", // magenta
-];
-
-function agentColor(index: number): string {
-  return AGENT_PALETTE[index % AGENT_PALETTE.length];
-}
-
-const EVENT_COLORS: Record<string, string> = {
-  task_req: "#60a5fa",
-  task_ack: "#4ade80",
-  task_done: "#4ade80",
-  task_update: "#facc15",
-  task_reject: "#f87171",
-  task_cancel: "#f87171",
-  clarify_req: "#fb923c",
-  clarify_resp: "#fb923c",
-  broadcast: "#a78bfa",
-  agent_join: "#a78bfa",
-  agent_leave: "#f87171",
+const EVENT_THEME: Record<string, { bg: string; text: string; border: string }> = {
+  task_req:     { bg: "#1e3a5f", text: "#60a5fa", border: "#3b82f6" },
+  task_ack:     { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
+  task_done:    { bg: "#1a3a2a", text: "#4ade80", border: "#22c55e" },
+  task_update:  { bg: "#3a3a1a", text: "#facc15", border: "#eab308" },
+  task_reject:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
+  task_cancel:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
+  clarify_req:  { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
+  clarify_resp: { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
+  broadcast:    { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
+  agent_join:   { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
+  agent_leave:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
+  ping:         { bg: "#1a1a2a", text: "#6366f1", border: "#4f46e5" },
+  pong:         { bg: "#1a1a2a", text: "#6366f1", border: "#4f46e5" },
 };
+
+const DEFAULT_EVENT_THEME = { bg: "#1a1a24", text: "#8888aa", border: "#4a4a6a" };
+
+function getAgentColor(name: string, agents: Agent[]): string {
+  const idx = agents.findIndex((a) => a.agent_name === name);
+  return AGENT_COLORS[Math.max(0, idx) % AGENT_COLORS.length];
+}
 
 function truncate(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max) + "…";
 }
 
-interface SimNode extends d3.SimulationNodeDatum {
-  id: string;
-  agent: Agent;
-}
-
-interface EdgeInfo {
-  key: string;
-  source: string;
-  target: string;
-  label: string;
-  event: string;
-  color: string;
-  messageId: number;
-  isBroadcast: boolean;
-  curveOffset: number; // perpendicular offset for parallel edges
-}
-
-// Compute a quadratic bezier path with perpendicular offset for parallel edges
-function computeCurvePath(d: EdgeInfo, nodes: SimNode[]): string {
-  const src = nodes.find((n) => n.id === d.source);
-  const tgt = nodes.find((n) => n.id === d.target);
-  if (!src || !tgt || src.x == null || tgt.x == null) return "";
-
-  const sx = src.x!, sy = src.y!;
-  const tx = tgt.x!, ty = tgt.y!;
-
-  if (d.curveOffset === 0) {
-    // Straight line
-    return `M${sx},${sy} L${tx},${ty}`;
-  }
-
-  // Perpendicular offset at midpoint for the control point
-  const mx = (sx + tx) / 2;
-  const my = (sy + ty) / 2;
-  const dx = tx - sx;
-  const dy = ty - sy;
-  const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  // Perpendicular unit vector
-  const px = -dy / len;
-  const py = dx / len;
-
-  const cx = mx + px * d.curveOffset;
-  const cy = my + py * d.curveOffset;
-
-  return `M${sx},${sy} Q${cx},${cy} ${tx},${ty}`;
-}
-
-// Label position: at the midpoint of the curve (on the control point side)
-function computeLabelPos(d: EdgeInfo, nodes: SimNode[]): { x: number; y: number } | null {
-  const src = nodes.find((n) => n.id === d.source);
-  const tgt = nodes.find((n) => n.id === d.target);
-  if (!src || !tgt || src.x == null || tgt.x == null) return null;
-
-  const sx = src.x!, sy = src.y!;
-  const tx = tgt.x!, ty = tgt.y!;
-  const mx = (sx + tx) / 2;
-  const my = (sy + ty) / 2;
-
-  if (d.curveOffset === 0) {
-    return { x: mx, y: my - 8 };
-  }
-
-  const dx = tx - sx;
-  const dy = ty - sy;
-  const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  const px = -dy / len;
-  const py = dx / len;
-
-  // Place label at 50% along the curve (which is at the control point offset / 2)
-  return {
-    x: mx + px * d.curveOffset * 0.5,
-    y: my + py * d.curveOffset * 0.5 - 6,
-  };
-}
-
 interface Props {
   data: TeamData;
-  selectedMessages: Message[];
 }
 
-export function TeamDiagram({ data, selectedMessages }: Props) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const simRef = useRef<d3.Simulation<SimNode, undefined> | null>(null);
-  const nodesRef = useRef<SimNode[]>([]);
-  const zoomRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+export function TeamDiagram({ data }: Props) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const prevCountRef = useRef(0);
 
-  // Initialize SVG structure + simulation once
+  // Auto-scroll to top when new messages arrive
   useEffect(() => {
-    const svg = d3.select(svgRef.current!);
-    const container = containerRef.current!;
-    const { width, height } = container.getBoundingClientRect();
-
-    svg.attr("width", width).attr("height", height);
-
-    // Zoom/pan
-    const g = svg.append("g").attr("class", "canvas");
-    const zoom = d3.zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.2, 3])
-      .on("zoom", (e) => g.attr("transform", e.transform));
-    svg.call(zoom);
-    // Center initially
-    svg.call(zoom.transform, d3.zoomIdentity.translate(width / 2, height / 2));
-    zoomRef.current = zoom;
-
-    // Arrow marker
-    svg.append("defs").append("marker")
-      .attr("id", "arrowhead")
-      .attr("viewBox", "0 0 10 6")
-      .attr("refX", 10)
-      .attr("refY", 3)
-      .attr("markerWidth", 8)
-      .attr("markerHeight", 5)
-      .attr("orient", "auto")
-      .append("path")
-      .attr("d", "M0,0 L10,3 L0,6 Z")
-      .attr("fill", "#555");
-
-    // Layers
-    g.append("g").attr("class", "edges-layer");
-    g.append("g").attr("class", "nodes-layer");
-
-    // Force simulation
-    const sim = d3.forceSimulation<SimNode>()
-      .force("charge", d3.forceManyBody().strength(-800))
-      .force("center", d3.forceCenter(0, 0).strength(0.05))
-      .force("collision", d3.forceCollide().radius(80))
-      .force("x", d3.forceX(0).strength(0.03))
-      .force("y", d3.forceY(0).strength(0.03))
-      .alphaDecay(0.02)
-      .on("tick", () => tickRender());
-
-    simRef.current = sim;
-
-    // Handle resize
-    const observer = new ResizeObserver(() => {
-      const { width: w, height: h } = container.getBoundingClientRect();
-      svg.attr("width", w).attr("height", h);
-    });
-    observer.observe(container);
-
-    return () => {
-      observer.disconnect();
-      sim.stop();
-    };
-  }, []);
-
-  // Tick renderer — updates node + edge positions
-  const tickRender = useCallback(() => {
-    const svg = d3.select(svgRef.current!);
-    const g = svg.select(".canvas");
-
-    // Update node positions
-    g.select(".nodes-layer").selectAll<SVGGElement, SimNode>(".node-g")
-      .attr("transform", (d) => `translate(${d.x},${d.y})`);
-
-    // Update edge paths (curved)
-    g.select(".edges-layer").selectAll<SVGPathElement, EdgeInfo>(".edge-path")
-      .attr("d", (d) => computeCurvePath(d, nodesRef.current));
-
-    g.select(".edges-layer").selectAll<SVGGElement, EdgeInfo>(".edge-label-g")
-      .each(function (d) {
-        const pos = computeLabelPos(d, nodesRef.current);
-        if (!pos) return;
-        const grp = d3.select(this);
-        const textEl = grp.select<SVGTextElement>(".edge-label-text")
-          .attr("x", pos.x).attr("y", pos.y);
-        const bbox = textEl.node()?.getBBox();
-        if (bbox) {
-          grp.select(".edge-label-bg")
-            .attr("x", bbox.x - 4)
-            .attr("y", bbox.y - 2)
-            .attr("width", bbox.width + 8)
-            .attr("height", bbox.height + 4);
-        }
-      });
-  }, []);
-
-  // Update nodes when agents change
-  useEffect(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-
-    const svg = d3.select(svgRef.current!);
-    const nodesLayer = svg.select(".canvas .nodes-layer");
-    const agents = data.agents;
-
-    // Merge existing positions
-    const existingMap = new Map(nodesRef.current.map((n) => [n.id, n]));
-    const newNodes: SimNode[] = agents.map((agent, i) => {
-      const existing = existingMap.get(agent.agent_name);
-      if (existing) {
-        existing.agent = agent; // update status etc.
-        return existing;
-      }
-      // New agent — place in circle
-      const angle = (2 * Math.PI * i) / agents.length - Math.PI / 2;
-      const r = 180;
-      return {
-        id: agent.agent_name,
-        agent,
-        x: r * Math.cos(angle),
-        y: r * Math.sin(angle),
-      };
-    });
-    nodesRef.current = newNodes;
-
-    // D3 join for nodes
-    const nodeSelection = nodesLayer.selectAll<SVGGElement, SimNode>(".node-g")
-      .data(newNodes, (d) => d.id);
-
-    nodeSelection.exit().transition().duration(200).style("opacity", 0).remove();
-
-    const enter = nodeSelection.enter().append("g")
-      .attr("class", "node-g")
-      .style("cursor", "grab")
-      .attr("transform", (d) => `translate(${d.x},${d.y})`);
-
-    // Icon circle
-    enter.append("circle")
-      .attr("class", "node-icon")
-      .attr("r", 22)
-      .attr("stroke-width", 2.5);
-
-    // Agent initial inside circle
-    enter.append("text")
-      .attr("class", "node-initial")
-      .attr("text-anchor", "middle")
-      .attr("dominant-baseline", "central")
-      .attr("font-size", 18)
-      .attr("font-weight", 700)
-      .attr("pointer-events", "none")
-      .attr("font-family", "Inter, sans-serif");
-
-    // Name label below
-    enter.append("text")
-      .attr("class", "node-name")
-      .attr("y", 38)
-      .attr("text-anchor", "middle")
-      .attr("font-size", 14)
-      .attr("font-weight", 600)
-      .attr("font-family", "Inter, sans-serif");
-
-    // Session ID (truncated)
-    enter.append("text")
-      .attr("class", "node-session")
-      .attr("y", 54)
-      .attr("text-anchor", "middle")
-      .attr("font-size", 9)
-      .attr("fill", "#666688")
-      .attr("font-family", "monospace");
-
-    // Status indicator
-    enter.append("circle")
-      .attr("class", "node-status-dot")
-      .attr("cx", 16)
-      .attr("cy", -16)
-      .attr("r", 5)
-      .attr("stroke", "#0f0f13")
-      .attr("stroke-width", 2);
-
-    // Drag behavior
-    const drag = d3.drag<SVGGElement, SimNode>()
-      .on("start", (event, d) => {
-        if (!event.active) sim.alphaTarget(0.3).restart();
-        d.fx = d.x;
-        d.fy = d.y;
-        d3.select(event.sourceEvent.target.closest(".node-g")).style("cursor", "grabbing");
-      })
-      .on("drag", (event, d) => {
-        d.fx = event.x;
-        d.fy = event.y;
-      })
-      .on("end", (event, d) => {
-        if (!event.active) sim.alphaTarget(0);
-        d.fx = null;
-        d.fy = null;
-        d3.select(event.sourceEvent.target.closest(".node-g")).style("cursor", "grab");
-      });
-
-    enter.call(drag);
-
-    // Update all (enter + existing)
-    const merged = enter.merge(nodeSelection);
-
-    // Build agent index map for consistent colors
-    const agentIndexMap = new Map<string, number>();
-    agents.forEach((a, i) => agentIndexMap.set(a.agent_name, i));
-
-    merged.select(".node-icon")
-      .attr("fill", (d) => {
-        const c = agentColor(agentIndexMap.get(d.id) || 0);
-        return c + "18"; // very transparent fill
-      })
-      .attr("stroke", (d) => agentColor(agentIndexMap.get(d.id) || 0));
-
-    merged.select(".node-initial")
-      .text((d) => d.agent.agent_name[0].toUpperCase())
-      .attr("fill", (d) => agentColor(agentIndexMap.get(d.id) || 0));
-
-    merged.select(".node-name")
-      .text((d) => d.agent.agent_name)
-      .attr("fill", (d) => agentColor(agentIndexMap.get(d.id) || 0));
-
-    merged.select(".node-session")
-      .text((d) => d.agent.session_id.slice(0, 12) + "…");
-
-    merged.select(".node-status-dot")
-      .attr("fill", (d) => STATUS_COLORS[d.agent.status] || "#888");
-
-    // Also reapply drag to merged selection (for existing nodes)
-    merged.call(drag);
-
-    // Restart simulation with new nodes
-    sim.nodes(newNodes);
-    sim.alpha(0.3).restart();
-  }, [data.agents.map((a) => `${a.agent_name}:${a.status}`).join(",")]);
-
-  // Update edges when selectedMessages change — NO re-layout
-  useEffect(() => {
-    const svg = d3.select(svgRef.current!);
-    const edgesLayer = svg.select(".canvas .edges-layer");
-    const agentNames = new Set(data.agents.map((a) => a.agent_name));
-
-    // Build edge data
-    const edgeData: EdgeInfo[] = [];
-    for (const msg of selectedMessages) {
-      let payload: ParsedPayload = { event: "unknown" };
-      try { payload = JSON.parse(msg.payload); } catch {}
-
-      const event = payload.event;
-      const color = EVENT_COLORS[event] || "#7c6af6";
-      const content = payload.content ? truncate(payload.content, 35) : "";
-      const label = `#${msg.message_id} ${event}`;
-
-      if (msg.to_agent === "all" || !msg.to_agent) {
-        for (const name of agentNames) {
-          if (name !== msg.from_agent) {
-            edgeData.push({
-              key: `${msg.message_id}-${msg.from_agent}-${name}`,
-              source: msg.from_agent,
-              target: name,
-              label,
-              event,
-              color,
-              messageId: msg.message_id,
-              isBroadcast: true,
-              curveOffset: 0,
-            });
-          }
-        }
-      } else if (agentNames.has(msg.to_agent)) {
-        edgeData.push({
-          key: `${msg.message_id}-${msg.from_agent}-${msg.to_agent}`,
-          source: msg.from_agent,
-          target: msg.to_agent,
-          label,
-          event,
-          color,
-          messageId: msg.message_id,
-          isBroadcast: false,
-          curveOffset: 0,
-        });
-      }
+    if (data.messages.length > prevCountRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
     }
+    prevCountRef.current = data.messages.length;
+  }, [data.messages.length]);
 
-    // Per-color arrowhead markers
-    const defs = svg.select("defs");
-    const usedColors = new Set(edgeData.map((e) => e.color));
-    usedColors.forEach((color) => {
-      const id = `arrow-${color.replace("#", "")}`;
-      if (defs.select(`#${id}`).empty()) {
-        defs.append("marker")
-          .attr("id", id)
-          .attr("viewBox", "0 0 10 6")
-          .attr("refX", 28)
-          .attr("refY", 3)
-          .attr("markerWidth", 8)
-          .attr("markerHeight", 5)
-          .attr("orient", "auto")
-          .append("path")
-          .attr("d", "M0,0 L10,3 L0,6 Z")
-          .attr("fill", color);
-      }
-    });
-
-    // Compute curve offsets for parallel edges between same node pairs
-    // Group by UNDIRECTED pair, but assign offsets so same-direction edges
-    // are adjacent and opposite-direction edges go to opposite sides.
-    const pairEdges = new Map<string, EdgeInfo[]>();
-    for (const e of edgeData) {
-      const pairKey = [e.source, e.target].sort().join("|");
-      if (!pairEdges.has(pairKey)) pairEdges.set(pairKey, []);
-      pairEdges.get(pairKey)!.push(e);
-    }
-    for (const [, edges] of pairEdges) {
-      // Sort so same-direction edges are grouped together
-      edges.sort((a, b) => {
-        const dirA = `${a.source}->${a.target}`;
-        const dirB = `${b.source}->${b.target}`;
-        if (dirA !== dirB) return dirA < dirB ? -1 : 1;
-        return a.messageId - b.messageId;
-      });
-      const total = edges.length;
-      if (total <= 1) return; // single edge stays straight (curveOffset=0)
-      // For 2 edges: offsets -40, 40. For 3: -50, 0, 50. etc.
-      const spacing = 80;
-      edges.forEach((e, idx) => {
-        e.curveOffset = (idx - (total - 1) / 2) * spacing;
-      });
-    }
-
-    // D3 join for edge paths (curved)
-    const paths = edgesLayer.selectAll<SVGPathElement, EdgeInfo>(".edge-path")
-      .data(edgeData, (d) => d.key);
-
-    paths.exit().transition().duration(200).style("opacity", 0).remove();
-
-    const pathEnter = paths.enter().append("path")
-      .attr("class", "edge-path")
-      .attr("fill", "none")
-      .style("opacity", 0);
-
-    pathEnter.transition().duration(300).style("opacity", 1);
-
-    const pathMerge = pathEnter.merge(paths)
-      .attr("stroke", (d) => d.color)
-      .attr("stroke-width", 2)
-      .attr("stroke-dasharray", (d) => d.isBroadcast ? "6,4" : "none")
-      .attr("marker-end", (d) => `url(#arrow-${d.color.replace("#", "")})`)
-      .attr("d", (d) => computeCurvePath(d, nodesRef.current));
-
-    // D3 join for edge label groups (background rect + text)
-    const labelGroups = edgesLayer.selectAll<SVGGElement, EdgeInfo>(".edge-label-g")
-      .data(edgeData, (d) => d.key);
-
-    labelGroups.exit().transition().duration(200).style("opacity", 0).remove();
-
-    const labelEnter = labelGroups.enter().append("g")
-      .attr("class", "edge-label-g")
-      .attr("pointer-events", "none")
-      .style("opacity", 0);
-
-    labelEnter.append("rect")
-      .attr("class", "edge-label-bg")
-      .attr("rx", 3)
-      .attr("fill", "#0f0f13")
-      .attr("fill-opacity", 0.85)
-      .attr("stroke-width", 0.5);
-
-    labelEnter.append("text")
-      .attr("class", "edge-label-text")
-      .attr("text-anchor", "middle")
-      .attr("dominant-baseline", "central")
-      .attr("font-size", 10)
-      .attr("font-weight", 500)
-      .attr("font-family", "Inter, sans-serif");
-
-    labelEnter.transition().duration(300).style("opacity", 1);
-
-    const labelMerge = labelEnter.merge(labelGroups);
-
-    labelMerge.select(".edge-label-text")
-      .attr("fill", (d) => d.color)
-      .text((d) => d.label);
-
-    // Position labels and size background rects
-    labelMerge.each(function (d) {
-      const pos = computeLabelPos(d, nodesRef.current);
-      if (!pos) return;
-      const g = d3.select(this);
-      const textEl = g.select<SVGTextElement>(".edge-label-text")
-        .attr("x", pos.x).attr("y", pos.y);
-      const bbox = textEl.node()?.getBBox();
-      if (bbox) {
-        g.select(".edge-label-bg")
-          .attr("x", bbox.x - 4)
-          .attr("y", bbox.y - 2)
-          .attr("width", bbox.width + 8)
-          .attr("height", bbox.height + 4)
-          .attr("stroke", d.color + "40");
-      }
-    });
-
-  }, [selectedMessages, data.agents]);
+  const { agents, messages } = data;
+  const reversed = [...messages].reverse(); // newest first
 
   return (
-    <div ref={containerRef} style={{ width: "100%", height: "100%", overflow: "hidden", background: "var(--bg)" }}>
-      <svg ref={svgRef} />
+    <div className="team-view">
+      {/* Agent Roster */}
+      <div className="agent-roster">
+        {agents.map((agent, i) => {
+          const color = AGENT_COLORS[i % AGENT_COLORS.length];
+          return (
+            <div key={agent.session_id} className="agent-card" style={{ borderColor: color }}>
+              <div className="agent-card-avatar" style={{ background: color }}>
+                {agent.agent_name[0].toUpperCase()}
+              </div>
+              <div className="agent-card-info">
+                <div className="agent-card-name" style={{ color }}>{agent.agent_name}</div>
+                <div className="agent-card-session">{agent.session_id.slice(0, 12)}…</div>
+                <div className="agent-card-meta">
+                  <span className="agent-card-status-dot" style={{ background: STATUS_COLORS[agent.status] }} />
+                  <span style={{ color: STATUS_COLORS[agent.status] }}>{agent.status}</span>
+                  {agent.model && (
+                    <span className="agent-card-model">{agent.provider}/{agent.model}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Message Timeline */}
+      <div className="message-timeline" ref={scrollRef}>
+        {reversed.map((msg) => {
+          let payload: ParsedPayload = { event: "unknown" };
+          try { payload = JSON.parse(msg.payload); } catch {}
+
+          const event = payload.event;
+          const theme = EVENT_THEME[event] || DEFAULT_EVENT_THEME;
+          const fromColor = getAgentColor(msg.from_agent, agents);
+          const isBroadcast = msg.to_agent === "all" || !msg.to_agent;
+          const content = payload.content ? truncate(payload.content, 80) : "";
+          const time = new Date(msg.created_at).toLocaleTimeString();
+
+          if (isBroadcast) {
+            // Broadcast: single agent announces to all
+            return (
+              <div key={msg.message_id} className="msg-row broadcast-row">
+                <div className="msg-row-id">#{msg.message_id}</div>
+                <div className="msg-row-time">{time}</div>
+                <div className="msg-flow">
+                  <div className="flow-agent" style={{ borderColor: fromColor, color: fromColor }}>
+                    {msg.from_agent}
+                  </div>
+                  <div className="flow-arrow broadcast-arrow">
+                    <div className="arrow-line" style={{ borderColor: theme.border }} />
+                    <div className="arrow-label" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
+                      {event}{payload.intent ? ` / ${payload.intent}` : ""}
+                    </div>
+                    <div className="arrow-head" style={{ borderLeftColor: theme.border }} />
+                  </div>
+                  <div className="flow-agent broadcast-target" style={{ borderColor: theme.border, color: theme.text }}>
+                    all
+                  </div>
+                </div>
+                {content && <div className="msg-row-content" style={{ color: theme.text }}>{content}</div>}
+              </div>
+            );
+          }
+
+          const toColor = getAgentColor(msg.to_agent, agents);
+
+          return (
+            <div key={msg.message_id} className="msg-row">
+              <div className="msg-row-id">#{msg.message_id}</div>
+              <div className="msg-row-time">{time}</div>
+              <div className="msg-flow">
+                <div className="flow-agent" style={{ borderColor: fromColor, color: fromColor }}>
+                  {msg.from_agent}
+                </div>
+                <div className="flow-arrow">
+                  <div className="arrow-line" style={{ borderColor: theme.border }} />
+                  <div className="arrow-label" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
+                    {event}
+                  </div>
+                  <div className="arrow-head" style={{ borderLeftColor: theme.border }} />
+                </div>
+                <div className="flow-agent" style={{ borderColor: toColor, color: toColor }}>
+                  {msg.to_agent}
+                </div>
+              </div>
+              {content && <div className="msg-row-content">{content}</div>}
+              {msg.task_id && (
+                <div className="msg-row-task">task:{String(msg.task_id).slice(0, 8)}</div>
+              )}
+            </div>
+          );
+        })}
+        {reversed.length === 0 && (
+          <div className="empty-state">No messages yet</div>
+        )}
+      </div>
     </div>
   );
 }
