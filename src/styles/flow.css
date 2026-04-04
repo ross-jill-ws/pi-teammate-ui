@@ -1,11 +1,11 @@
 /* Agent Roster */
 .agent-roster {
-  display: flex;
-  gap: 12px;
-  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  padding: 14px 20px;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
   flex-shrink: 0;
 }
 
@@ -17,8 +17,8 @@
   border: 1.5px solid;
   border-radius: 10px;
   padding: 10px 14px;
-  min-width: 200px;
-  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .agent-card-avatar {
@@ -47,6 +47,9 @@
   font-size: 10px;
   color: #555577;
   font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-card-meta {
@@ -301,12 +304,12 @@
 /* ---- Responsive ---- */
 @media (max-width: 900px) {
   .agent-roster {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 8px;
-    padding: 12px 14px;
+    padding: 10px 14px;
   }
 
   .agent-card {
-    min-width: 160px;
     padding: 8px 10px;
     gap: 8px;
   }
@@ -383,14 +386,9 @@
 
 @media (max-width: 600px) {
   .agent-roster {
-    flex-direction: column;
+    grid-template-columns: 1fr;
     gap: 6px;
     padding: 10px;
-  }
-
-  .agent-card {
-    min-width: 0;
-    width: 100%;
   }
 
   .msg-row {
