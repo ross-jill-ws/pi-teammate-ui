@@ -38,6 +38,7 @@ export function TeamDiagram({ data }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
   const [selectedMsg, setSelectedMsg] = useState<Message | null>(null);
+  const [newMsgIds, setNewMsgIds] = useState<Set<number>>(new Set());
   const [searchParams, setSearchParams] = useSearchParams();
 
   // --- Restore filters from URL ---
@@ -45,9 +46,10 @@ export function TeamDiagram({ data }: Props) {
   const agentFilterSender = searchParams.get("sender") !== "0";
   const agentFilterReceiver = searchParams.get("receiver") !== "0";
   const eventFilterParam = searchParams.get("events");
-  const eventFilter: Set<string> | null = eventFilterParam
-    ? new Set(eventFilterParam.split(",").filter(Boolean))
-    : null; // null = show all
+  // null (param absent) = show all; "" (param present but empty) = show none
+  const eventFilter: Set<string> | null = eventFilterParam === null
+    ? null
+    : new Set(eventFilterParam.split(",").filter(Boolean));
 
   // --- URL updater (merges params) ---
   const updateParams = useCallback((updates: Record<string, string | null>) => {
@@ -124,10 +126,21 @@ export function TeamDiagram({ data }: Props) {
     return ordered;
   }, [data.messages]);
 
-  // --- Auto-scroll on new messages ---
+  // --- Auto-scroll on new messages + track new IDs for animation ---
   useEffect(() => {
-    if (data.messages.length > prevCountRef.current && scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
+    const prevCount = prevCountRef.current;
+    if (data.messages.length > prevCount) {
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      // Mark new messages for fly-in animation
+      const ids = new Set<number>();
+      for (let i = prevCount; i < data.messages.length; i++) {
+        ids.add(data.messages[i].message_id);
+      }
+      setNewMsgIds(ids);
+      // Clear animation class after animation completes
+      const timer = setTimeout(() => setNewMsgIds(new Set()), 600);
+      prevCountRef.current = data.messages.length;
+      return () => clearTimeout(timer);
     }
     prevCountRef.current = data.messages.length;
   }, [data.messages.length]);
@@ -148,7 +161,6 @@ export function TeamDiagram({ data }: Props) {
           return false;
         }
       }
-      if (eventFilterParam === "") return false; // empty string = none selected
 
       // Agent filter
       if (agentFilterName) {
@@ -162,9 +174,9 @@ export function TeamDiagram({ data }: Props) {
 
       return true;
     });
-  }, [messages, agentFilterName, agentFilterSender, agentFilterReceiver, eventFilter, eventFilterParam]);
+  }, [messages, agentFilterName, agentFilterSender, agentFilterReceiver, eventFilter]);
 
-  const hasAnyFilter = !!agentFilterName || eventFilter !== null || eventFilterParam === "";
+  const hasAnyFilter = !!agentFilterName || eventFilter !== null;
   const clearAllFilters = () => updateParams({ agent: null, sender: null, receiver: null, events: null });
 
   return (
@@ -248,10 +260,10 @@ export function TeamDiagram({ data }: Props) {
             {agentFilterName && (
               <>Agent: <strong>{agentFilterName}</strong>
               {agentFilterSender && agentFilterReceiver ? "" : agentFilterSender ? " (sender)" : agentFilterReceiver ? " (receiver)" : " (none)"}
-              {eventFilter !== null || eventFilterParam === "" ? " · " : ""}</>
+              {eventFilter !== null ? " · " : ""}</>
             )}
-            {(eventFilter !== null || eventFilterParam === "") && (
-              <>Events: <strong>{eventFilterParam === "" ? "none" : `${eventFilter!.size}/${discoveredEventTypes.length}`}</strong></>
+            {eventFilter !== null && (
+              <>Events: <strong>{eventFilter.size === 0 ? "none" : `${eventFilter.size}/${discoveredEventTypes.length}`}</strong></>
             )}
             {" — "}{filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
           </span>
@@ -277,7 +289,7 @@ export function TeamDiagram({ data }: Props) {
           return (
             <div
               key={msg.message_id}
-              className={`msg-row ${isBroadcast ? "broadcast-row" : ""}`}
+              className={`msg-row ${isBroadcast ? "broadcast-row" : ""} ${newMsgIds.has(msg.message_id) ? "msg-fly-in" : ""}`}
               onClick={() => setSelectedMsg(msg)}
             >
               <div className="msg-row-left">

@@ -265,6 +265,10 @@
   background: var(--bg-hover);
 }
 
+.msg-row.msg-fly-in {
+  animation: flyIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .msg-row-left {
   display: flex;
   flex-direction: column;
@@ -319,9 +323,22 @@
   animation: fadeIn 0.3s ease;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(-10px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes flyIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-40px) scale(0.97);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(6px) scale(1.01);
+  }
+  80% {
+    transform: translateX(-2px) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
 }
 
 .msg-row-id {
