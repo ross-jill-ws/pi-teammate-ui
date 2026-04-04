@@ -298,6 +298,141 @@
   font-weight: 600;
 }
 
+/* ---- Responsive ---- */
+@media (max-width: 900px) {
+  .agent-roster {
+    gap: 8px;
+    padding: 12px 14px;
+  }
+
+  .agent-card {
+    min-width: 160px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .agent-card-session {
+    font-size: 8px;
+    word-break: break-all;
+  }
+
+  .agent-card-avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .msg-row {
+    padding: 12px 0 12px 40px;
+  }
+
+  .msg-row-id {
+    left: 0;
+    top: 14px;
+  }
+
+  .msg-row-time {
+    position: static;
+    font-size: 9px;
+    margin-top: 4px;
+  }
+
+  .msg-flow {
+    max-width: 100%;
+  }
+
+  .flow-agent {
+    padding: 6px 10px;
+    font-size: 12px;
+    min-width: 56px;
+  }
+
+  .flow-arrow {
+    min-width: 80px;
+  }
+
+  .arrow-label {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+
+  .msg-row-content {
+    font-size: 10px;
+    max-width: 100%;
+  }
+
+  .header-bar {
+    padding: 0 12px;
+    gap: 10px;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 48px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .header-bar h1 {
+    font-size: 14px;
+  }
+
+  .stats-bar {
+    gap: 10px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 600px) {
+  .agent-roster {
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .agent-card {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .msg-row {
+    padding: 10px 0 10px 32px;
+  }
+
+  .flow-agent {
+    padding: 5px 8px;
+    font-size: 11px;
+    min-width: 44px;
+  }
+
+  .flow-arrow {
+    min-width: 60px;
+  }
+
+  .arrow-label {
+    font-size: 8px;
+    padding: 2px 4px;
+  }
+
+  .arrow-head {
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 6px solid;
+  }
+
+  .modal-container {
+    width: 95%;
+    max-height: 90vh;
+    border-radius: 10px;
+  }
+
+  .modal-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .modal-flow {
+    font-size: 15px;
+  }
+}
+
 /* ---- Modal ---- */
 .modal-overlay {
   position: fixed;
