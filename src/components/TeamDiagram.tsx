@@ -56,6 +56,7 @@ interface EdgeInfo {
   label: string;
   event: string;
   color: string;
+  messageId: number;
   isBroadcast: boolean;
   curveOffset: number; // perpendicular offset for parallel edges
 }
@@ -388,6 +389,7 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
               label,
               event,
               color,
+              messageId: msg.message_id,
               isBroadcast: true,
             });
           }
@@ -400,6 +402,7 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
           label,
           event,
           color,
+          messageId: msg.message_id,
           isBroadcast: false,
         });
       }
@@ -426,20 +429,27 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
     });
 
     // Compute curve offsets for parallel edges between same node pairs
-    const pairCounts = new Map<string, number>();
-    const pairIndex = new Map<string, number>();
+    // Group by UNDIRECTED pair, but assign offsets so same-direction edges
+    // are adjacent and opposite-direction edges go to opposite sides.
+    const pairEdges = new Map<string, EdgeInfo[]>();
     for (const e of edgeData) {
       const pairKey = [e.source, e.target].sort().join("|");
-      const idx = pairCounts.get(pairKey) || 0;
-      pairIndex.set(e.key, idx);
-      pairCounts.set(pairKey, idx + 1);
+      if (!pairEdges.has(pairKey)) pairEdges.set(pairKey, []);
+      pairEdges.get(pairKey)!.push(e);
     }
-    for (const e of edgeData) {
-      const pairKey = [e.source, e.target].sort().join("|");
-      const total = pairCounts.get(pairKey) || 1;
-      const idx = pairIndex.get(e.key) || 0;
-      // Spread edges evenly: -30, 0, 30 for 3 edges; -20, 20 for 2, etc.
-      e.curveOffset = total === 1 ? 0 : (idx - (total - 1) / 2) * 40;
+    for (const [, edges] of pairEdges) {
+      // Sort so same-direction edges are grouped together
+      edges.sort((a, b) => {
+        const dirA = `${a.source}->${a.target}`;
+        const dirB = `${b.source}->${b.target}`;
+        if (dirA !== dirB) return dirA < dirB ? -1 : 1;
+        return a.messageId - b.messageId;
+      });
+      const total = edges.length;
+      const spacing = 50;
+      edges.forEach((e, idx) => {
+        e.curveOffset = total === 1 ? 0 : (idx - (total - 1) / 2) * spacing;
+      });
     }
 
     // D3 join for edge paths (curved)
