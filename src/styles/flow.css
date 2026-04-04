@@ -891,6 +891,8 @@
   margin: 0;
   font-family: 'SF Mono', 'Fira Code', monospace;
   tab-size: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .modal-file-loading {
