@@ -391,6 +391,7 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
               color,
               messageId: msg.message_id,
               isBroadcast: true,
+              curveOffset: 0,
             });
           }
         }
@@ -404,6 +405,7 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
           color,
           messageId: msg.message_id,
           isBroadcast: false,
+          curveOffset: 0,
         });
       }
     }
@@ -446,9 +448,11 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
         return a.messageId - b.messageId;
       });
       const total = edges.length;
-      const spacing = 50;
+      if (total <= 1) return; // single edge stays straight (curveOffset=0)
+      // For 2 edges: offsets -40, 40. For 3: -50, 0, 50. etc.
+      const spacing = 80;
       edges.forEach((e, idx) => {
-        e.curveOffset = total === 1 ? 0 : (idx - (total - 1) / 2) * spacing;
+        e.curveOffset = (idx - (total - 1) / 2) * spacing;
       });
     }
 
