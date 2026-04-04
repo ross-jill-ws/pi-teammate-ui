@@ -39,6 +39,65 @@ interface EdgeInfo {
   event: string;
   color: string;
   isBroadcast: boolean;
+  curveOffset: number; // perpendicular offset for parallel edges
+}
+
+// Compute a quadratic bezier path with perpendicular offset for parallel edges
+function computeCurvePath(d: EdgeInfo, nodes: SimNode[]): string {
+  const src = nodes.find((n) => n.id === d.source);
+  const tgt = nodes.find((n) => n.id === d.target);
+  if (!src || !tgt || src.x == null || tgt.x == null) return "";
+
+  const sx = src.x!, sy = src.y!;
+  const tx = tgt.x!, ty = tgt.y!;
+
+  if (d.curveOffset === 0) {
+    // Straight line
+    return `M${sx},${sy} L${tx},${ty}`;
+  }
+
+  // Perpendicular offset at midpoint for the control point
+  const mx = (sx + tx) / 2;
+  const my = (sy + ty) / 2;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+  // Perpendicular unit vector
+  const px = -dy / len;
+  const py = dx / len;
+
+  const cx = mx + px * d.curveOffset;
+  const cy = my + py * d.curveOffset;
+
+  return `M${sx},${sy} Q${cx},${cy} ${tx},${ty}`;
+}
+
+// Label position: at the midpoint of the curve (on the control point side)
+function computeLabelPos(d: EdgeInfo, nodes: SimNode[]): { x: number; y: number } | null {
+  const src = nodes.find((n) => n.id === d.source);
+  const tgt = nodes.find((n) => n.id === d.target);
+  if (!src || !tgt || src.x == null || tgt.x == null) return null;
+
+  const sx = src.x!, sy = src.y!;
+  const tx = tgt.x!, ty = tgt.y!;
+  const mx = (sx + tx) / 2;
+  const my = (sy + ty) / 2;
+
+  if (d.curveOffset === 0) {
+    return { x: mx, y: my - 8 };
+  }
+
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+  const px = -dy / len;
+  const py = dx / len;
+
+  // Place label at 50% along the curve (which is at the control point offset / 2)
+  return {
+    x: mx + px * d.curveOffset * 0.5,
+    y: my + py * d.curveOffset * 0.5 - 6,
+  };
 }
 
 interface Props {
@@ -122,27 +181,14 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
     g.select(".nodes-layer").selectAll<SVGGElement, SimNode>(".node-g")
       .attr("transform", (d) => `translate(${d.x},${d.y})`);
 
-    // Update edge positions
-    g.select(".edges-layer").selectAll<SVGLineElement, EdgeInfo>(".edge-line")
-      .each(function (d) {
-        const nodes = nodesRef.current;
-        const src = nodes.find((n) => n.id === d.source);
-        const tgt = nodes.find((n) => n.id === d.target);
-        if (!src || !tgt) return;
-        d3.select(this)
-          .attr("x1", src.x!).attr("y1", src.y!)
-          .attr("x2", tgt.x!).attr("y2", tgt.y!);
-      });
+    // Update edge paths (curved)
+    g.select(".edges-layer").selectAll<SVGPathElement, EdgeInfo>(".edge-path")
+      .attr("d", (d) => computeCurvePath(d, nodesRef.current));
 
     g.select(".edges-layer").selectAll<SVGTextElement, EdgeInfo>(".edge-label-text")
       .each(function (d) {
-        const nodes = nodesRef.current;
-        const src = nodes.find((n) => n.id === d.source);
-        const tgt = nodes.find((n) => n.id === d.target);
-        if (!src || !tgt) return;
-        d3.select(this)
-          .attr("x", (src.x! + tgt.x!) / 2)
-          .attr("y", (src.y! + tgt.y!) / 2 - 8);
+        const pos = computeLabelPos(d, nodesRef.current);
+        if (pos) d3.select(this).attr("x", pos.x).attr("y", pos.y);
       });
   }, []);
 
@@ -328,35 +374,42 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
       }
     });
 
-    // D3 join for edge lines
-    const lines = edgesLayer.selectAll<SVGLineElement, EdgeInfo>(".edge-line")
+    // Compute curve offsets for parallel edges between same node pairs
+    const pairCounts = new Map<string, number>();
+    const pairIndex = new Map<string, number>();
+    for (const e of edgeData) {
+      const pairKey = [e.source, e.target].sort().join("|");
+      const idx = pairCounts.get(pairKey) || 0;
+      pairIndex.set(e.key, idx);
+      pairCounts.set(pairKey, idx + 1);
+    }
+    for (const e of edgeData) {
+      const pairKey = [e.source, e.target].sort().join("|");
+      const total = pairCounts.get(pairKey) || 1;
+      const idx = pairIndex.get(e.key) || 0;
+      // Spread edges evenly: -30, 0, 30 for 3 edges; -20, 20 for 2, etc.
+      e.curveOffset = total === 1 ? 0 : (idx - (total - 1) / 2) * 40;
+    }
+
+    // D3 join for edge paths (curved)
+    const paths = edgesLayer.selectAll<SVGPathElement, EdgeInfo>(".edge-path")
       .data(edgeData, (d) => d.key);
 
-    lines.exit().transition().duration(200).style("opacity", 0).remove();
+    paths.exit().transition().duration(200).style("opacity", 0).remove();
 
-    const lineEnter = lines.enter().append("line")
-      .attr("class", "edge-line")
+    const pathEnter = paths.enter().append("path")
+      .attr("class", "edge-path")
+      .attr("fill", "none")
       .style("opacity", 0);
 
-    lineEnter.transition().duration(300).style("opacity", 1);
+    pathEnter.transition().duration(300).style("opacity", 1);
 
-    const lineMerge = lineEnter.merge(lines)
+    const pathMerge = pathEnter.merge(paths)
       .attr("stroke", (d) => d.color)
       .attr("stroke-width", 1.5)
       .attr("stroke-dasharray", (d) => d.isBroadcast ? "4,3" : "none")
-      .attr("marker-end", (d) => `url(#arrow-${d.color.replace("#", "")})`);
-
-    // Update positions from current node positions
-    lineMerge.each(function (d) {
-      const nodes = nodesRef.current;
-      const src = nodes.find((n) => n.id === d.source);
-      const tgt = nodes.find((n) => n.id === d.target);
-      if (src && tgt) {
-        d3.select(this)
-          .attr("x1", src.x!).attr("y1", src.y!)
-          .attr("x2", tgt.x!).attr("y2", tgt.y!);
-      }
-    });
+      .attr("marker-end", (d) => `url(#arrow-${d.color.replace("#", "")})`)
+      .attr("d", (d) => computeCurvePath(d, nodesRef.current));
 
     // D3 join for edge labels
     const labels = edgesLayer.selectAll<SVGTextElement, EdgeInfo>(".edge-label-text")
@@ -379,14 +432,8 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
       .text((d) => d.label);
 
     labelMerge.each(function (d) {
-      const nodes = nodesRef.current;
-      const src = nodes.find((n) => n.id === d.source);
-      const tgt = nodes.find((n) => n.id === d.target);
-      if (src && tgt) {
-        d3.select(this)
-          .attr("x", (src.x! + tgt.x!) / 2)
-          .attr("y", (src.y! + tgt.y!) / 2 - 8);
-      }
+      const pos = computeLabelPos(d, nodesRef.current);
+      if (pos) d3.select(this).attr("x", pos.x).attr("y", pos.y);
     });
 
   }, [selectedMessages, data.agents]);
