@@ -8,6 +8,24 @@ const STATUS_COLORS: Record<string, string> = {
   inactive: "#f87171",
 };
 
+// Distinct hues for each agent node
+const AGENT_PALETTE = [
+  "#7c6af6", // purple
+  "#f472b6", // pink
+  "#60a5fa", // blue
+  "#fb923c", // orange
+  "#4ade80", // green
+  "#facc15", // yellow
+  "#a78bfa", // lavender
+  "#f87171", // red
+  "#2dd4bf", // teal
+  "#e879f9", // magenta
+];
+
+function agentColor(index: number): string {
+  return AGENT_PALETTE[index % AGENT_PALETTE.length];
+}
+
 const EVENT_COLORS: Record<string, string> = {
   task_req: "#60a5fa",
   task_ack: "#4ade80",
@@ -185,10 +203,21 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
     g.select(".edges-layer").selectAll<SVGPathElement, EdgeInfo>(".edge-path")
       .attr("d", (d) => computeCurvePath(d, nodesRef.current));
 
-    g.select(".edges-layer").selectAll<SVGTextElement, EdgeInfo>(".edge-label-text")
+    g.select(".edges-layer").selectAll<SVGGElement, EdgeInfo>(".edge-label-g")
       .each(function (d) {
         const pos = computeLabelPos(d, nodesRef.current);
-        if (pos) d3.select(this).attr("x", pos.x).attr("y", pos.y);
+        if (!pos) return;
+        const grp = d3.select(this);
+        const textEl = grp.select<SVGTextElement>(".edge-label-text")
+          .attr("x", pos.x).attr("y", pos.y);
+        const bbox = textEl.node()?.getBBox();
+        if (bbox) {
+          grp.select(".edge-label-bg")
+            .attr("x", bbox.x - 4)
+            .attr("y", bbox.y - 2)
+            .attr("width", bbox.width + 8)
+            .attr("height", bbox.height + 4);
+        }
       });
   }, []);
 
@@ -235,17 +264,18 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
     // Icon circle
     enter.append("circle")
       .attr("class", "node-icon")
-      .attr("r", 20)
+      .attr("r", 22)
       .attr("stroke-width", 2.5);
 
-    // Status emoji inside circle
+    // Agent initial inside circle
     enter.append("text")
-      .attr("class", "node-emoji")
+      .attr("class", "node-initial")
       .attr("text-anchor", "middle")
       .attr("dominant-baseline", "central")
       .attr("font-size", 18)
+      .attr("font-weight", 700)
       .attr("pointer-events", "none")
-      .text("🤖");
+      .attr("font-family", "Inter, sans-serif");
 
     // Name label below
     enter.append("text")
@@ -254,16 +284,25 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
       .attr("text-anchor", "middle")
       .attr("font-size", 14)
       .attr("font-weight", 600)
-      .attr("fill", "#e4e4ef")
       .attr("font-family", "Inter, sans-serif");
 
-    // Status label
+    // Session ID (truncated)
     enter.append("text")
-      .attr("class", "node-status")
+      .attr("class", "node-session")
       .attr("y", 54)
       .attr("text-anchor", "middle")
-      .attr("font-size", 10)
-      .attr("font-family", "Inter, sans-serif");
+      .attr("font-size", 9)
+      .attr("fill", "#666688")
+      .attr("font-family", "monospace");
+
+    // Status indicator
+    enter.append("circle")
+      .attr("class", "node-status-dot")
+      .attr("cx", 16)
+      .attr("cy", -16)
+      .attr("r", 5)
+      .attr("stroke", "#0f0f13")
+      .attr("stroke-width", 2);
 
     // Drag behavior
     const drag = d3.drag<SVGGElement, SimNode>()
@@ -289,17 +328,29 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
     // Update all (enter + existing)
     const merged = enter.merge(nodeSelection);
 
+    // Build agent index map for consistent colors
+    const agentIndexMap = new Map<string, number>();
+    agents.forEach((a, i) => agentIndexMap.set(a.agent_name, i));
+
     merged.select(".node-icon")
       .attr("fill", (d) => {
-        const c = STATUS_COLORS[d.agent.status] || "#888";
-        return c + "20"; // very transparent fill
+        const c = agentColor(agentIndexMap.get(d.id) || 0);
+        return c + "18"; // very transparent fill
       })
-      .attr("stroke", (d) => STATUS_COLORS[d.agent.status] || "#888");
+      .attr("stroke", (d) => agentColor(agentIndexMap.get(d.id) || 0));
 
-    merged.select(".node-name").text((d) => d.agent.agent_name);
+    merged.select(".node-initial")
+      .text((d) => d.agent.agent_name[0].toUpperCase())
+      .attr("fill", (d) => agentColor(agentIndexMap.get(d.id) || 0));
 
-    merged.select(".node-status")
-      .text((d) => d.agent.status)
+    merged.select(".node-name")
+      .text((d) => d.agent.agent_name)
+      .attr("fill", (d) => agentColor(agentIndexMap.get(d.id) || 0));
+
+    merged.select(".node-session")
+      .text((d) => d.agent.session_id.slice(0, 12) + "…");
+
+    merged.select(".node-status-dot")
       .attr("fill", (d) => STATUS_COLORS[d.agent.status] || "#888");
 
     // Also reapply drag to merged selection (for existing nodes)
@@ -406,34 +457,61 @@ export function TeamDiagram({ data, selectedMessages }: Props) {
 
     const pathMerge = pathEnter.merge(paths)
       .attr("stroke", (d) => d.color)
-      .attr("stroke-width", 1.5)
-      .attr("stroke-dasharray", (d) => d.isBroadcast ? "4,3" : "none")
+      .attr("stroke-width", 2)
+      .attr("stroke-dasharray", (d) => d.isBroadcast ? "6,4" : "none")
       .attr("marker-end", (d) => `url(#arrow-${d.color.replace("#", "")})`)
       .attr("d", (d) => computeCurvePath(d, nodesRef.current));
 
-    // D3 join for edge labels
-    const labels = edgesLayer.selectAll<SVGTextElement, EdgeInfo>(".edge-label-text")
+    // D3 join for edge label groups (background rect + text)
+    const labelGroups = edgesLayer.selectAll<SVGGElement, EdgeInfo>(".edge-label-g")
       .data(edgeData, (d) => d.key);
 
-    labels.exit().transition().duration(200).style("opacity", 0).remove();
+    labelGroups.exit().transition().duration(200).style("opacity", 0).remove();
 
-    const labelEnter = labels.enter().append("text")
-      .attr("class", "edge-label-text")
-      .attr("text-anchor", "middle")
-      .attr("font-size", 9)
-      .attr("font-family", "Inter, sans-serif")
+    const labelEnter = labelGroups.enter().append("g")
+      .attr("class", "edge-label-g")
       .attr("pointer-events", "none")
       .style("opacity", 0);
 
+    labelEnter.append("rect")
+      .attr("class", "edge-label-bg")
+      .attr("rx", 3)
+      .attr("fill", "#0f0f13")
+      .attr("fill-opacity", 0.85)
+      .attr("stroke-width", 0.5);
+
+    labelEnter.append("text")
+      .attr("class", "edge-label-text")
+      .attr("text-anchor", "middle")
+      .attr("dominant-baseline", "central")
+      .attr("font-size", 10)
+      .attr("font-weight", 500)
+      .attr("font-family", "Inter, sans-serif");
+
     labelEnter.transition().duration(300).style("opacity", 1);
 
-    const labelMerge = labelEnter.merge(labels)
+    const labelMerge = labelEnter.merge(labelGroups);
+
+    labelMerge.select(".edge-label-text")
       .attr("fill", (d) => d.color)
       .text((d) => d.label);
 
+    // Position labels and size background rects
     labelMerge.each(function (d) {
       const pos = computeLabelPos(d, nodesRef.current);
-      if (pos) d3.select(this).attr("x", pos.x).attr("y", pos.y);
+      if (!pos) return;
+      const g = d3.select(this);
+      const textEl = g.select<SVGTextElement>(".edge-label-text")
+        .attr("x", pos.x).attr("y", pos.y);
+      const bbox = textEl.node()?.getBBox();
+      if (bbox) {
+        g.select(".edge-label-bg")
+          .attr("x", bbox.x - 4)
+          .attr("y", bbox.y - 2)
+          .attr("width", bbox.width + 8)
+          .attr("height", bbox.height + 4)
+          .attr("stroke", d.color + "40");
+      }
     });
 
   }, [selectedMessages, data.agents]);
