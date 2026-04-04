@@ -1,5 +1,5 @@
 import index from "./src/index.html";
-import { handleApiTeams, handleApiTeamData } from "./src/api/routes";
+import { handleApiTeams, handleApiTeamData, handleApiFileContent } from "./src/api/routes";
 import { listTeams, getTeamData, getTeamDataHash } from "./src/api/db";
 
 // Track connected WS clients and their subscribed team
@@ -17,6 +17,7 @@ const server = Bun.serve<WsData>({
     "/team/*": index,
     "/api/teams": handleApiTeams,
     "/api/team-data": handleApiTeamData,
+    "/api/file-content": handleApiFileContent,
   },
   websocket: {
     open(ws) {

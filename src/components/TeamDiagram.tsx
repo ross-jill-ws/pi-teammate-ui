@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { TeamData, Message, ParsedPayload, Agent } from "../types";
+import { MessageModal } from "./MessageModal";
 
 const AGENT_COLORS = [
   "#7c6af6", "#f472b6", "#60a5fa", "#fb923c",
@@ -20,6 +21,7 @@ const EVENT_THEME: Record<string, { bg: string; text: string; border: string }> 
   task_update:  { bg: "#3a3a1a", text: "#facc15", border: "#eab308" },
   task_reject:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
   task_cancel:  { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
+  task_fail:    { bg: "#3a1a1a", text: "#f87171", border: "#ef4444" },
   clarify_req:  { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
   clarify_resp: { bg: "#3a2a1a", text: "#fb923c", border: "#f97316" },
   broadcast:    { bg: "#2a1a3a", text: "#a78bfa", border: "#8b5cf6" },
@@ -47,6 +49,7 @@ interface Props {
 export function TeamDiagram({ data }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
+  const [selectedMsg, setSelectedMsg] = useState<Message | null>(null);
 
   // Auto-scroll to top when new messages arrive
   useEffect(() => {
@@ -72,7 +75,7 @@ export function TeamDiagram({ data }: Props) {
               </div>
               <div className="agent-card-info">
                 <div className="agent-card-name" style={{ color }}>{agent.agent_name}</div>
-                <div className="agent-card-session">{agent.session_id.slice(0, 12)}…</div>
+                <div className="agent-card-session">{agent.session_id}</div>
                 <div className="agent-card-meta">
                   <span className="agent-card-status-dot" style={{ background: STATUS_COLORS[agent.status] }} />
                   <span style={{ color: STATUS_COLORS[agent.status] }}>{agent.status}</span>
@@ -98,37 +101,14 @@ export function TeamDiagram({ data }: Props) {
           const isBroadcast = msg.to_agent === "all" || !msg.to_agent;
           const content = payload.content ? truncate(payload.content, 80) : "";
           const time = new Date(msg.created_at).toLocaleTimeString();
-
-          if (isBroadcast) {
-            // Broadcast: single agent announces to all
-            return (
-              <div key={msg.message_id} className="msg-row broadcast-row">
-                <div className="msg-row-id">#{msg.message_id}</div>
-                <div className="msg-row-time">{time}</div>
-                <div className="msg-flow">
-                  <div className="flow-agent" style={{ borderColor: fromColor, color: fromColor }}>
-                    {msg.from_agent}
-                  </div>
-                  <div className="flow-arrow broadcast-arrow">
-                    <div className="arrow-line" style={{ borderColor: theme.border }} />
-                    <div className="arrow-label" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
-                      {event}{payload.intent ? ` / ${payload.intent}` : ""}
-                    </div>
-                    <div className="arrow-head" style={{ borderLeftColor: theme.border }} />
-                  </div>
-                  <div className="flow-agent broadcast-target" style={{ borderColor: theme.border, color: theme.text }}>
-                    all
-                  </div>
-                </div>
-                {content && <div className="msg-row-content" style={{ color: theme.text }}>{content}</div>}
-              </div>
-            );
-          }
-
-          const toColor = getAgentColor(msg.to_agent, agents);
+          const toColor = isBroadcast ? theme.text : getAgentColor(msg.to_agent, agents);
 
           return (
-            <div key={msg.message_id} className="msg-row">
+            <div
+              key={msg.message_id}
+              className={`msg-row ${isBroadcast ? "broadcast-row" : ""}`}
+              onClick={() => setSelectedMsg(msg)}
+            >
               <div className="msg-row-id">#{msg.message_id}</div>
               <div className="msg-row-time">{time}</div>
               <div className="msg-flow">
@@ -138,15 +118,15 @@ export function TeamDiagram({ data }: Props) {
                 <div className="flow-arrow">
                   <div className="arrow-line" style={{ borderColor: theme.border }} />
                   <div className="arrow-label" style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}>
-                    {event}
+                    {event}{isBroadcast && payload.intent ? ` / ${payload.intent}` : ""}
                   </div>
                   <div className="arrow-head" style={{ borderLeftColor: theme.border }} />
                 </div>
-                <div className="flow-agent" style={{ borderColor: toColor, color: toColor }}>
-                  {msg.to_agent}
+                <div className={`flow-agent ${isBroadcast ? "broadcast-target" : ""}`} style={{ borderColor: toColor, color: toColor }}>
+                  {isBroadcast ? "all" : msg.to_agent}
                 </div>
               </div>
-              {content && <div className="msg-row-content">{content}</div>}
+              {content && <div className="msg-row-content" style={{ color: isBroadcast ? theme.text : undefined }}>{content}</div>}
               {msg.task_id && (
                 <div className="msg-row-task">task:{String(msg.task_id).slice(0, 8)}</div>
               )}
@@ -157,6 +137,15 @@ export function TeamDiagram({ data }: Props) {
           <div className="empty-state">No messages yet</div>
         )}
       </div>
+
+      {/* Message Detail Modal */}
+      {selectedMsg && (
+        <MessageModal
+          message={selectedMsg}
+          agents={agents}
+          onClose={() => setSelectedMsg(null)}
+        />
+      )}
     </div>
   );
 }
