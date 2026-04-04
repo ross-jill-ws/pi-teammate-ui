@@ -154,7 +154,7 @@ export function TeamDiagram({ data }: Props) {
           const evColor = getEventColor(event);
           const fromColor = getAgentColor(msg.from_agent, agents);
           const isBroadcast = msg.to_agent === "all" || !msg.to_agent;
-          const content = payload.content ? truncate(payload.content, 80) : "";
+          const content = payload.content || "";
           const time = new Date(msg.created_at).toLocaleTimeString();
           const toColor = isBroadcast ? evColor : getAgentColor(msg.to_agent, agents);
 
@@ -164,27 +164,33 @@ export function TeamDiagram({ data }: Props) {
               className={`msg-row ${isBroadcast ? "broadcast-row" : ""}`}
               onClick={() => setSelectedMsg(msg)}
             >
-              <div className="msg-row-id">#{msg.message_id}</div>
-              <div className="msg-row-time">{time}</div>
-              <div className="msg-flow">
-                <div className="flow-agent" style={{ borderColor: fromColor, color: fromColor }}>
-                  {msg.from_agent}
+              <div className="msg-row-left">
+                <div className="msg-row-meta">
+                  <span className="msg-row-id">#{msg.message_id}</span>
+                  <span className="msg-row-time">{time}</span>
                 </div>
-                <div className="flow-arrow">
-                  <div className="arrow-line" style={{ borderColor: evColor }} />
-                  <div className="arrow-label" style={evStyles}>
-                    {event}{isBroadcast && payload.intent ? ` / ${payload.intent}` : ""}
+                <div className="msg-flow">
+                  <div className="flow-agent" style={{ borderColor: fromColor, color: fromColor }}>
+                    {msg.from_agent}
                   </div>
-                  <div className="arrow-head" style={{ borderLeftColor: evColor }} />
-                </div>
-                <div className={`flow-agent ${isBroadcast ? "broadcast-target" : ""}`} style={{ borderColor: toColor, color: toColor }}>
-                  {isBroadcast ? "all" : msg.to_agent}
+                  <div className="flow-arrow">
+                    <div className="arrow-line" style={{ borderColor: evColor }} />
+                    <div className="arrow-label" style={evStyles}>
+                      {event}{isBroadcast && payload.intent ? ` / ${payload.intent}` : ""}
+                    </div>
+                    <div className="arrow-head" style={{ borderLeftColor: evColor }} />
+                  </div>
+                  <div className={`flow-agent ${isBroadcast ? "broadcast-target" : ""}`} style={{ borderColor: toColor, color: toColor }}>
+                    {isBroadcast ? "all" : msg.to_agent}
+                  </div>
                 </div>
               </div>
-              {content && <div className="msg-row-content" style={{ color: isBroadcast ? evColor : undefined }}>{content}</div>}
-              {msg.task_id && (
-                <div className="msg-row-task">task:{String(msg.task_id).slice(0, 8)}</div>
-              )}
+              <div className="msg-row-right">
+                {content && <div className="msg-row-content" style={{ color: isBroadcast ? evColor : undefined }}>{content}</div>}
+                {msg.task_id && (
+                  <div className="msg-row-task">task:{String(msg.task_id).slice(0, 8)}</div>
+                )}
+              </div>
             </div>
           );
         })}
