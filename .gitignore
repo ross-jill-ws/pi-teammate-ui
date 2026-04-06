@@ -1,2 +1,5 @@
 node_modules
 .pi/
+.prompts
+.cursor
+CLAUDE.md

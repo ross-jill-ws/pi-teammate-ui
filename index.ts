@@ -10,8 +10,10 @@ interface WsData {
 // Track last known hash per team for change detection
 const teamHashes = new Map<string, string>();
 
+const PORT = Number(process.env.PORT) || 3456;
+
 const server = Bun.serve<WsData>({
-  port: 3456,
+  port: PORT,
   routes: {
     "/": index,
     "/team/*": index,
