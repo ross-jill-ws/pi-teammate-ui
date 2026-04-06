@@ -5,7 +5,7 @@ agent teams. This is a **companion UI** — it reads the team's shared SQLite
 message bus and visualizes agent relationships, message flows, and task
 progress in your browser.
 
-![Agent timeline view](documents/20260406150120.png)
+![Agent timeline view](https://github.com/ross-jill-ws/pi-teammate-ui/blob/main/documents/20260406150120.png?raw=true)
 
 ## What is this?
 
@@ -117,7 +117,7 @@ content wraps multi-line on the right. On narrower screens it stacks
 vertically.
 
 ### Click any message for full detail
-![Message detail modal](documents/20260406150144.png)
+![Message detail modal](https://github.com/ross-jill-ws/pi-teammate-ui/blob/main/documents/20260406150144.png?raw=true)
 
 The modal shows:
 - Event badge, `from → to` flow, timestamp, channel
