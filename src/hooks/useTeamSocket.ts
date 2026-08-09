@@ -5,7 +5,7 @@ export function useTeamSocket(team: string | undefined) {
   const [teamData, setTeamData] = useState<TeamData | null>(null);
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout>>();
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const connect = useCallback(() => {
     if (!team) return;

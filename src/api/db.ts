@@ -20,7 +20,7 @@ export interface Message {
   from_agent: string;
   to_agent: string;
   channel: string;
-  task_id: string;
+  task_id: number | null;
   ref_message_id: number | null;
   payload: string;
   created_at: string;
@@ -54,7 +54,15 @@ export function listTeams(): string[] {
 
 function getDb(team: string): Database {
   const dbPath = join(TEAMMATE_DIR, team, "team.db");
-  return new Database(dbPath, { readonly: true });
+  try {
+    return new Database(dbPath, { readonly: true });
+  } catch {
+    // The channel DBs are in WAL mode. A readonly connection cannot create
+    // the -shm/-wal sidecar files, so it fails once the writing agent has
+    // closed and cleaned them up. Fall back to a normal open, which creates
+    // the sidecars; we still only run SELECTs.
+    return new Database(dbPath);
+  }
 }
 
 export function getAgents(team: string): Agent[] {

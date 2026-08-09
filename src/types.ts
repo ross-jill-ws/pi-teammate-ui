@@ -14,7 +14,7 @@ export interface Message {
   from_agent: string;
   to_agent: string;
   channel: string;
-  task_id: string;
+  task_id: number | null;
   ref_message_id: number | null;
   payload: string;
   created_at: string;
